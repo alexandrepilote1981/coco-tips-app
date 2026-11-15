@@ -1206,7 +1206,7 @@ const I18N = {
     exporter: "Résumé pour paye",
     exporterDetail: "Rapport total",
     exportAide: "Les deux s\u2019ouvrent dans Numbers ou Excel, sur la p\u00e9riode choisie plus haut.",
-    csvHeadersResume: ["Restaurant", "Employé", "# Employé", "Jours", "Ventes $", "# Clients", "% moyen", "Remis employés $", "Reçu comme hôtesse $", "Pourboire brut $", "Pourboire net $", "Moy./client $", "Sens", "Reste à régler $"],
+    csvHeadersResume: ["Restaurant", "Employé", "# Employé", "Jours", "Ventes $", "# Clients", "% moyen", "Remis employés $", "Reçu comme hôtesse $", "Pourboire brut $", "Pourboire net $", "Moy./client $", "À remettre $", "À recevoir $"],
     nomFichierResume: "declara-resume",
     nomFichierDetail: "declara-detail-par-jour",
 
@@ -1358,6 +1358,8 @@ const I18N = {
     pdfEnCours: "Génération…",
     erreurPdf: "Impossible de générer le PDF. Réessaie.",
     enAttenteLabel: "En attente",
+    aRemettreLabel: "À remettre",
+    aRecevoirLabel: "À recevoir",
     horsPeriode: "hors période — pas réglé",
     messagesTitle: "Messages des employés",
     messageTab: "Message",
@@ -1498,7 +1500,7 @@ const I18N = {
     exporter: "Payroll summary",
     exporterDetail: "Full report",
     exportAide: "Both open in Numbers or Excel, over the period chosen above.",
-    csvHeadersResume: ["Restaurant", "Employee", "# Employee", "Days", "Sales $", "# Customers", "Avg %", "Given to staff $", "Received as host $", "Gross tips $", "Net tips $", "Avg./customer $", "Direction", "Left to settle $"],
+    csvHeadersResume: ["Restaurant", "Employee", "# Employee", "Days", "Sales $", "# Customers", "Avg %", "Given to staff $", "Received as host $", "Gross tips $", "Net tips $", "Avg./customer $", "To pay out $", "To receive $"],
     nomFichierResume: "declara-summary",
     nomFichierDetail: "declara-day-by-day",
 
@@ -1647,6 +1649,8 @@ const I18N = {
     pdfEnCours: "Generating…",
     erreurPdf: "Could not generate the PDF. Try again.",
     enAttenteLabel: "Pending",
+    aRemettreLabel: "To pay",
+    aRecevoirLabel: "To receive",
     horsPeriode: "outside period — unsettled",
     messagesTitle: "Messages from employees",
     messageTab: "Message",
@@ -2183,35 +2187,32 @@ function render() {
   let owedToMeCount = 0;
   let owedByMeAmount = 0;
   let owedToMeAmount = 0;
-  const pendingByEmployee = []; // { empId, name, amount, direction }
+  // Les deux sens restent SÉPARÉS, jamais l'un moins l'autre. Demandé ainsi : « si je dois de
+  // l'argent à Anni et qu'Anni m'en doit, tu retires le montant qu'elle me doit de ce que je
+  // lui dois, et ça ça mêle tout ». Ce qu'on doit à quelqu'un et ce qu'il nous doit sont deux
+  // dettes distinctes qui se règlent séparément : chacune s'additionne de son côté, on ne les
+  // soustrait JAMAIS l'une de l'autre. Quelqu'un qui est dans les deux sens porte donc DEUX
+  // pastilles — une « je lui dois », une « il me doit ».
+  const pendingByEmployee = []; // { empId, name, amount, direction } — une entrée par sens non nul
   overview.restaurants.forEach((r) => {
     r.employees.forEach((e) => {
-      let empPending = 0; // net signé : positif = on lui doit, négatif = il nous doit
-      let empDirection = null;
+      let empDoisA = 0;  // ce que JE lui dois (employer_owes)
+      let empMeDoit = 0; // ce qu'IL me doit (employee_owes)
       // `remisDus` et PAS `e.entries` : un montant à remettre ne se périme pas avec la
-      // période affichée. Demandé ainsi — « ils doivent rester tant que je les règle pas
-      // manuel ». Le serveur l'envoie sur tout l'historique, donc le bandeau dit la vérité
-      // même quand on regarde la paye en cours.
+      // période affichée. Le serveur l'envoie sur tout l'historique, donc le bandeau dit la
+      // vérité même quand on regarde la paye en cours.
       (e.remisDus || []).forEach((d) => {
         if (d.remit_direction === "employer_owes" && !d.transferred) {
           owedByMeCount++; owedByMeAmount += d.remit_amount || 0;
-          empPending += d.remit_amount || 0;
-          empDirection = "employer_owes";
+          empDoisA += d.remit_amount || 0;
         }
         if (d.remit_direction === "employee_owes" && !d.transferred) {
           owedToMeCount++; owedToMeAmount += d.remit_amount || 0;
-          empPending -= d.remit_amount || 0;
-          if (!empDirection) empDirection = "employee_owes";
+          empMeDoit += d.remit_amount || 0;
         }
       });
-      if (empPending !== 0) {
-        pendingByEmployee.push({
-          empId: e.id,
-          name: e.name,
-          amount: Math.abs(empPending),
-          direction: empPending > 0 ? "employer_owes" : "employee_owes",
-        });
-      }
+      if (empDoisA > 0.005) pendingByEmployee.push({ empId: e.id, name: e.name, amount: empDoisA, direction: "employer_owes" });
+      if (empMeDoit > 0.005) pendingByEmployee.push({ empId: e.id, name: e.name, amount: empMeDoit, direction: "employee_owes" });
     });
   });
   const pendingCount = owedByMeCount + owedToMeCount;
@@ -2498,7 +2499,9 @@ function render() {
     `;
     equipeSalle.forEach((e) => {
       const link = `${origin}/e/${e.access_code}`;
-      const empPending = pendingByEmployee.find((p) => p.empId === e.id);
+      // Les deux sens, séparés : une personne peut à la fois nous devoir et qu'on lui doive.
+      const empDoisA = pendingByEmployee.find((p) => p.empId === e.id && p.direction === "employer_owes");
+      const empMeDoit = pendingByEmployee.find((p) => p.empId === e.id && p.direction === "employee_owes");
       html += `
         <div class="employee-card-block" id="emp-card-${e.id}">
           <button class="fiche-entete ${ficheOuverte(e.id) ? "ouverte" : ""}" data-action="toggleFiche" data-emp="${e.id}" aria-expanded="${ficheOuverte(e.id)}">
@@ -2506,7 +2509,8 @@ function render() {
             <span class="fiche-nom">${e.name}${e.employee_number ? ` · #${e.employee_number}` : ""}${e.secteur === "les_deux" ? `<span class="marque-deux">${t("marqueLesDeux")}</span>` : ""}</span>
             <span class="fiche-resume">
               <b style="color:#6FBF93;">${fmtMoney(e.totals.net)}</b>
-              ${empPending ? `<b style="color:${empPending.direction === "employer_owes" ? "#E2685A" : "#D4A857"};">${fmtMoney(empPending.amount)}</b>` : ""}
+              ${empDoisA ? `<b style="color:#E2685A;">${fmtMoney(empDoisA.amount)}</b>` : ""}
+              ${empMeDoit ? `<b style="color:#D4A857;">${fmtMoney(empMeDoit.amount)}</b>` : ""}
             </span>
           </button>
           <div class="fiche-corps" style="display:${ficheOuverte(e.id) ? "block" : "none"};">
@@ -2549,10 +2553,15 @@ function render() {
               <div class="employee-stat-label">${t("pctMoyenLabel")}</div>
               <div class="employee-stat-value" style="color:#D4A857; font-size:16px;">${fmtPct(e.totals.pctMoyen)}</div>
             </div>
-            ${empPending ? `
+            ${empDoisA ? `
             <div>
-              <div class="employee-stat-label">${t("enAttenteLabel")}</div>
-              <div class="employee-stat-value" style="color:${empPending.direction === "employer_owes" ? "#E2685A" : "#D4A857"}; font-size:16px;">${fmtMoney(empPending.amount)}</div>
+              <div class="employee-stat-label">${t("aRemettreLabel")}</div>
+              <div class="employee-stat-value" style="color:#E2685A; font-size:16px;">${fmtMoney(empDoisA.amount)}</div>
+            </div>` : ""}
+            ${empMeDoit ? `
+            <div>
+              <div class="employee-stat-label">${t("aRecevoirLabel")}</div>
+              <div class="employee-stat-value" style="color:#D4A857; font-size:16px;">${fmtMoney(empMeDoit.amount)}</div>
             </div>` : ""}
           </div>
           ${renderSparkline(e.entries)}
@@ -3632,29 +3641,31 @@ function ligneResume(nomResto, nom, numero, s) {
 }
 
 /**
- * Les deux sens d'argent, réduits à DEUX colonnes : le sens, et ce qui reste à régler.
+ * Les deux sens d'argent, en DEUX colonnes SÉPARÉES : « à remettre » et « à recevoir ».
  *
- * Il y avait six colonnes (total / réglé / reste, pour chaque sens). Le propriétaire, le
- * rapport ouvert dans Numbers sur son iPad : « as-tu vu comme c'est compliqué… simplifie ».
- * Presque tout était à 0,00, parce qu'une personne n'est jamais dans les deux sens à la
- * fois — soit tu lui dois, soit elle te doit. On fusionne donc les deux « reste » en un
- * seul chiffre, et un mot dit le sens : exactement ce que fait déjà la pastille verte/rouge
- * à l'écran.
+ * Il y avait six colonnes (total / réglé / reste, pour chaque sens), puis on les a réduites à
+ * un seul net signé — en se disant qu'une personne n'est jamais dans les deux sens à la fois.
+ * C'était faux, et le propriétaire l'a rapporté ainsi : « si je dois de l'argent à Anni et
+ * qu'Anni m'en doit, tu retires le montant qu'elle me doit de ce que je lui dois, et ça ça
+ * mêle tout ». Ce qu'on doit à quelqu'un et ce qu'il nous doit sont deux dettes distinctes,
+ * qui se règlent séparément : on ne les soustrait JAMAIS l'une de l'autre.
  *
- * Le net se calcule sur le NON réglé des deux sens : ce qu'il reste à virer moins ce qu'il
- * reste à recevoir. La trace de ce qui est DÉJÀ réglé n'est pas perdue — elle vit dans le
- * Rapport total (colonnes « Viré ? » / « Date ») et dans la fiche de la personne. Le résumé
- * de paye, lui, ne répond qu'à une question : reste-t-il quelque chose à régler, et dans
- * quel sens.
+ * Donc deux colonnes : ce qu'il reste à LUI remettre, et ce qu'il reste à recevoir d'elle —
+ * chacune l'addition de ses propres montants non réglés, vide s'il n'y a rien de ce côté-là.
+ * Quelqu'un dans les deux sens a les deux colonnes remplies. La trace de ce qui est DÉJÀ réglé
+ * n'est pas perdue : elle vit dans le Rapport total (colonnes « Viré ? » / « Date »).
  */
 function soldeResume(s) {
+  // Les deux sens restent SÉPARÉS, jamais l'un moins l'autre. Une colonne « à remettre » (ce
+  // que je lui dois encore), une colonne « à recevoir » (ce qu'elle me doit encore), chacune
+  // vide quand il n'y a rien de ce côté-là. La trace du DÉJÀ réglé vit toujours dans le
+  // Rapport total (colonnes « Viré ? » / « Date »).
   const resteAVirer = s.duParMoi - s.dejaVire;       // ce que je lui dois encore
   const resteARecevoir = s.duParLui - s.dejaRecu;    // ce qu'elle me doit encore
-  const net = resteAVirer - resteARecevoir;          // positif = je lui dois ; négatif = elle me doit
-  // Un cent près : des arrondis de centièmes ne doivent pas inventer un sens pour un solde nul.
-  if (net > 0.005) return [t("csvSensJeDois"), net.toFixed(2)];
-  if (net < -0.005) return [t("csvSensIlMeDoit"), (-net).toFixed(2)];
-  return ["", "0.00"];
+  return [
+    resteAVirer > 0.005 ? resteAVirer.toFixed(2) : "",
+    resteARecevoir > 0.005 ? resteARecevoir.toFixed(2) : "",
+  ];
 }
 
 /**
@@ -3669,9 +3680,8 @@ function soldeResume(s) {
  * totalisés NULLE PART. Il fallait additionner les 84 lignes à la main. Ces chiffres sont la
  * raison d'être du rapport.
  *
- * Les six colonnes d'argent se lisent par paires de trois, un sens par paire : ce qui est dû
- * en tout, ce qui est réglé, ce qui reste. Voir `totauxDe()` pour pourquoi le sens
- * employé→employeur n'en avait qu'une.
+ * Les colonnes d'argent sont maintenant DEUX, séparées : « à remettre » et « à recevoir »
+ * (voir `soldeResume()` pour pourquoi on ne les nette jamais ensemble).
  */
 function exportResumeCSV() {
   const rows = [t("csvHeadersResume")];
