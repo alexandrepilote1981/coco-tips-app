@@ -1438,6 +1438,7 @@ test("interface", optionsDuTest, async (t) => {
     const serveuse = await creer("Sara Serveuse", "41");
     const hotesse = await creer("Hugo Hotesse", "42");
     const remboursee = await creer("Rita Remboursee", "43");
+    const lesdeux = await creer("Anni Lesdeux", "44");
 
     const declarer = (emp, corps) =>
       fetch(`${serveur.base}/api/employee/${emp.access_code}/entries`, {
@@ -1476,6 +1477,20 @@ test("interface", optionsDuTest, async (t) => {
       method: "POST", body: JSON.stringify({ transferred: true, transfer_date: "2026-09-29" }),
     });
 
+    // Le cas qui a fait naître la correction : quelqu'un à qui JE dois ET qui me doit, les deux
+    // non réglés. Avant, l'app faisait 75 − 40 et affichait un seul chiffre mêlé. Rapporté
+    // ainsi : « si je dois de l'argent à Anni et qu'Anni m'en doit, tu retires le montant
+    // qu'elle me doit de ce que je lui dois, et ça ça mêle tout ». Les deux doivent rester
+    // SÉPARÉS. Ventes à 0 pour ne pas bouger les totaux de ventes du restaurant.
+    await declarer(lesdeux, {
+      date: "2026-09-21", ventes: 0, clients: 0, pct: 0, remis: 0,
+      remit_direction: "employer_owes", remit_amount: 40,
+    });
+    await declarer(lesdeux, {
+      date: "2026-09-22", ventes: 0, clients: 0, pct: 0, remis: 0,
+      remit_direction: "employee_owes", remit_amount: 75,
+    });
+
     await ouvrirAdmin();
     await saisirDates("2026-09-01", "2026-09-30");
     await onglet.ev(`document.getElementById("customApply").click()`);
@@ -1505,10 +1520,9 @@ test("interface", optionsDuTest, async (t) => {
     assert.equal(sara[4], "1000.00", "ses ventes");
     assert.equal(sara[5], "50", "ses clients");
     assert.equal(sara[11], "20.00", "1 000 $ sur 50 clients");
-    // Deux colonnes d'argent, pas six : le sens, et ce qui reste à régler. Demandé en
-    // regardant le rapport dans Numbers — « as-tu vu comme c'est compliqué, simplifie ».
-    assert.equal(sara[12], "Je lui dois", "le sens s'écrit en toutes lettres");
-    assert.equal(sara[13], "90.00", "et il reste 90 $ à lui virer");
+    // Deux colonnes SÉPARÉES : « à remettre » et « à recevoir » — jamais l'une moins l'autre.
+    assert.equal(sara[12], "90.00", "je lui dois 90 $ à remettre");
+    assert.equal(sara[13], "", "elle ne me doit rien");
 
     const hugo = champs("Hugo Hotesse");
     assert.equal(hugo[4], "—", "une hôtesse n'a pas de ventes");
@@ -1516,27 +1530,31 @@ test("interface", optionsDuTest, async (t) => {
     assert.equal(hugo[11], "—", "donc pas de moyenne par client non plus");
     assert.equal(hugo[8], "65.00", "ce qu'elle a reçu vit dans SA colonne : 40 + 25");
     assert.equal(hugo[10], "65.00", "et c'est bien son pourboire net");
-    // Elle avait 30 $ (je lui devais, réglé) et 15 $ (elle me doit, non réglé). Le net des
-    // DEUX sens, sur le non réglé : 0 à virer, 15 à recevoir → elle me doit 15.
-    assert.equal(hugo[12], "Il me doit", "le net penche de son côté");
+    // 30 $ que je lui devais (réglé → rien à remettre) et 15 $ qu'elle me doit (non réglé).
+    assert.equal(hugo[12], "", "le 30 $ est réglé : rien à remettre");
     assert.equal(hugo[13], "15.00", "il reste 15 $ à recevoir d'elle");
 
-    // Un solde entièrement réglé ne laisse plus rien dans le résumé de paye : la trace de son
-    // 75 $ payé vit maintenant dans le Rapport total et dans sa fiche, pas ici. Le résumé ne
-    // répond qu'à « reste-t-il quelque chose à régler ».
+    // LE cas de la correction : quelqu'un dans les DEUX sens. Je lui dois 40, elle me doit 75
+    // — les deux s'affichent SÉPARÉMENT, on ne fait JAMAIS 75 − 40 = 35.
+    const anni = champs("Anni Lesdeux");
+    assert.equal(anni[12], "40.00", "je lui dois 40 $");
+    assert.equal(anni[13], "75.00", "et elle me doit 75 $ — séparé, pas un net de 35 $");
+
+    // Un solde entièrement réglé ne laisse plus rien dans le résumé : la trace du 75 $ payé
+    // vit maintenant dans le Rapport total, pas ici.
     const rita = champs("Rita Remboursee");
-    assert.equal(rita[12], "", "plus de sens : tout est réglé");
-    assert.equal(rita[13], "0.00", "et rien ne reste");
+    assert.equal(rita[12], "", "rien à remettre");
+    assert.equal(rita[13], "", "rien à recevoir : tout est réglé");
 
     // Le total du restaurant : les montants d'hôtesse NE sont PAS des ventes.
     const total = champs("TOTAL RESTAURANT");
     assert.equal(total[4], "1500.00", "les 65 $ reçus par l'hôtesse ne sont pas des ventes");
     assert.equal(total[5], "75", "et elle n'ajoute aucun client");
     assert.equal(total[6], "10.0", "le % moyen reste celui du service, pas 100 % gonflé par l'hôtesse");
-    // Net du restaurant : 90 à virer (Sara) moins 15 à recevoir (Hugo), les 75 de Rita étant
-    // réglés → il me reste 75 à virer, net.
-    assert.equal(total[12], "Je lui dois", "le net du resto penche vers « je dois »");
-    assert.equal(total[13], "75.00", "90 à virer moins 15 à recevoir");
+    // Les deux colonnes du resto s'additionnent CHACUNE de son côté, jamais nettées :
+    // à remettre = 90 (Sara) + 40 (Anni) = 130 ; à recevoir = 15 (Hugo) + 75 (Anni) = 90.
+    assert.equal(total[12], "130.00", "90 (Sara) + 40 (Anni) à remettre");
+    assert.equal(total[13], "90.00", "15 (Hugo) + 75 (Anni) à recevoir");
 
     await onglet.ev(`document.getElementById("customClear").click()`);
   });

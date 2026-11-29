@@ -1040,32 +1040,42 @@ et l'argent reçu y disparaissait sans laisser de trace — « on voit l'argent 
 employés mais pourquoi j'ai pas de trace de l'argent qu'ils me devaient ou qu'ils m'ont payé. »
 
 Mais six colonnes, le rapport ouvert dans Numbers sur un iPad : **« as-tu vu comme c'est
-compliqué… simplifie. »** Presque tout était à `0,00`, parce qu'**une personne n'est jamais
-dans les deux sens à la fois** — soit tu lui dois, soit elle te doit. Et le total d'un sens est
-toujours la somme de ses deux autres colonnes, donc une sur trois ne disait rien de neuf.
+compliqué… simplifie. »** On les a donc réduites à **deux** — en se disant, à tort, qu'**une
+personne n'est jamais dans les deux sens à la fois**, et en affichant un seul **net signé**
+(reste-à-virer moins reste-à-recevoir) avec un mot pour le sens.
 
-Il n'en reste donc que **deux**, calculées par `soldeResume()` :
+**C'était faux, et il fallait le défaire.** Rapporté ainsi : « si je dois de l'argent à Anni et
+qu'Anni m'en doit, tu retires le montant qu'elle me doit de ce que je lui dois, et ça ça mêle
+tout ». Ce qu'on doit à quelqu'un et ce qu'il nous doit sont **deux dettes distinctes**, qui se
+règlent séparément (deux virements, dans deux sens). Les nette en un seul chiffre, et on ne sait
+plus combien chacun doit à l'autre.
+
+Donc toujours **deux colonnes**, mais **séparées**, jamais l'une moins l'autre
+(`soldeResume()`) :
 
 | colonne | ce qu'elle dit |
 | --- | --- |
-| `Sens` | `Je lui dois`, `Il me doit`, ou vide s'il ne reste rien |
-| `Reste à régler $` | le montant encore dû, dans ce sens-là |
+| `À remettre $` | ce qu'il reste à LUI virer (somme de mes dus non réglés), vide s'il n'y a rien |
+| `À recevoir $` | ce qu'il reste à recevoir d'elle (somme de ses dus non réglés), vide s'il n'y a rien |
 
-Le chiffre est le **net du NON réglé des deux sens** : reste-à-virer moins reste-à-recevoir. Une
-personne presque toujours d'un seul côté ; si par exception elle a les deux la même paye, on
-affiche le net avec son sens — exactement ce que fait déjà la pastille verte/rouge à l'écran
-(`pendingByEmployee`). La ligne `TOTAL RESTAURANT` montre le net du restaurant.
+Quelqu'un dans les deux sens a les **deux** colonnes remplies. La ligne `TOTAL RESTAURANT`
+additionne **chaque colonne de son côté** (toutes les « à remettre » ensemble, toutes les
+« à recevoir » ensemble) — jamais un net du restaurant.
+
+**Même règle à l'écran** (`pendingByEmployee`) : le bandeau et la fiche d'une personne portent
+**deux montants séparés** quand elle est dans les deux sens — une pastille « je lui dois »
+(rouge) et une « il me doit » (or), jamais soustraites. Chaque sens s'additionne pour ses
+propres montants non réglés.
 
 **La trace de l'argent DÉJÀ réglé n'est pas perdue — elle a juste changé de place.** Elle vit
 dans le **Rapport total** (colonnes `Viré ?` / `Date du virement`) et dans la fiche de la
 personne à l'écran. Le résumé de paye, lui, ne répond qu'à une question : reste-t-il quelque
-chose à régler, et dans quel sens. Un solde entièrement réglé y affiche donc une ligne vide —
-ce n'est plus le piège d'avant (où l'argent reçu disparaissait SANS trace nulle part), puisque
-le détaillé le porte.
+chose à régler, et dans quel sens. Un solde entièrement réglé y affiche donc deux colonnes vides.
 
-`test/ui-smoke.test.mjs` couvre les trois cas sur une seule équipe : quelqu'un à qui on doit
-(`Je lui dois`), quelqu'un qui doit (`Il me doit`, net des deux sens), et quelqu'un de
-soldé (ligne vide). Plus le net de la ligne `TOTAL RESTAURANT`.
+`test/ui-smoke.test.mjs` couvre les cas sur une seule équipe : quelqu'un à qui on doit (à
+remettre seulement), quelqu'un qui doit (à recevoir seulement), **quelqu'un dans les DEUX sens
+dont les 40 $ et 75 $ s'affichent séparément et non en net de 35 $**, et quelqu'un de soldé
+(deux colonnes vides). Plus les deux totaux de la ligne `TOTAL RESTAURANT`.
 
 **Une journée d'HÔTESSE n'est pas une journée de vente.** Signalé ainsi : « les hôtes n'ont
 pas de client ». Sur une journée cochée hôtesse, la colonne `ventes` contient le **montant
