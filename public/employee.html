@@ -393,6 +393,11 @@ let envoyeesOuvert = false;
 // rafraîchissement et la journée qu'on venait d'ouvrir se refermerait toute seule.
 const joursOuverts = new Set();
 
+// Le % de pourboire d'une journée neuve part à 10 plutôt qu'à 0. Avant, une journée oubliée
+// restait à 0 % et le gérant devait la corriger à la main une par une. 10 est le taux habituel
+// de la maison (c'est déjà le placeholder du champ) ; l'employée le change au besoin.
+const PCT_DEFAUT = 10;
+
 // ---------- Traductions ----------
 const I18N = {
   fr: {
@@ -1200,8 +1205,9 @@ function attachCardListeners(card, e) {
       // en entrant en mode hôtesse : ventes = montant reçu, le reste n'a pas de sens, on force à des valeurs neutres
       e.pct = 100; e.remis = 0; e.clients = 0;
     } else {
-      // en sortant du mode hôtesse : on repart à zéro plutôt que de garder les valeurs forcées (ex: 100%) collées
-      e.ventes = 0; e.pct = 0; e.remis = 0; e.clients = 0;
+      // en sortant du mode hôtesse : on repart d'une journée de service neuve — ventes à zéro,
+      // et le % revient au défaut de la maison plutôt que de rester collé à 100
+      e.ventes = 0; e.pct = PCT_DEFAUT; e.remis = 0; e.clients = 0;
     }
     recomputeEntry(e);
     const newCard = buildCardElement(e); // la mise en page du formulaire change, donc on reconstruit CETTE carte seulement
@@ -1794,7 +1800,7 @@ function render() {
   const addBtn = document.getElementById("addBtn");
   if (addBtn) addBtn.addEventListener("click", async () => {
     const today = todayLocalISO();
-    const payload = { date: today, ventes: 0, clients: 0, pct: 0, remis: 0, is_hotesse: false };
+    const payload = { date: today, ventes: 0, clients: 0, pct: PCT_DEFAUT, remis: 0, is_hotesse: false };
     const res = await saveEntry(payload);
     const newEntry = { ...payload, id: res.id, pourboireBrut: 0, net: 0, moyenne: 0, photo_filename: null, remit_direction: null, remit_amount: 0, transferred: 0, transfer_date: null };
     state.entries.push(newEntry);
