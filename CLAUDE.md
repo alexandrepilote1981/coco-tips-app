@@ -750,6 +750,14 @@ section dépliée bâtissait d'un coup trois cents formulaires complets avec leu
 une ligne repliée se lirait comme un bouton qui ne fait rien, et c'est précisément la journée
 qu'elle doit remplir tout de suite.
 
+**Et le % de pourboire part à 10, pas à 0** (`PCT_DEFAUT` dans `employee.html`). Avant, une
+journée où l'employée oubliait le % restait à 0 %, et le gérant devait la rouvrir et corriger à
+la main, une par une. 10 est le taux habituel de la maison — c'était déjà le placeholder gris du
+champ, qui n'engageait rien tant qu'on ne tapait pas dedans ; c'est maintenant une vraie valeur
+enregistrée. L'employée la change au besoin. La même constante sert à la sortie du mode hôtesse,
+qui redevient une journée de service neuve. C'est un défaut d'écran côté saisie, pas une borne
+serveur : `TipMath` plafonne toujours le % à 100 et refuse un négatif, des deux côtés d'écriture.
+
 L'état vit dans `joursOuverts` au niveau du module, comme `envoyeesOuvert` : `render()`
 reconstruit toute la page, et un attribut posé sur un nœud ne survivrait pas au premier
 rafraîchissement — la journée qu'on venait d'ouvrir se refermerait toute seule.
